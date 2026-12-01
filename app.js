@@ -101,7 +101,8 @@ function weeklyDuel(wk) {
 const rowsInWeek = (wk) => { const end = addDays(wk, 6); return S.completions.filter(r => r.date >= wk && r.date <= end); };
 
 function metricValue(m, rows) {
-  if (m === 'activeDays') return new Set(rows.filter(r => r.kind !== 'joker').map(r => r.user_id + '|' + r.date)).size;
+  if (m === 'activeDays') return new Set(rows.filter(r => r.kind !== 'joker' && r.kind !== 'food').map(r => r.user_id + '|' + r.date)).size;
+  if (m === 'foodScore') return rows.filter(r => r.kind === 'food').reduce((a, r) => a + (D.FOOD[r.key]?.score || 0), 0);
   if (m.count) return rows.filter(r => m.count.includes(r.kind)).length;
   if (m.countKeys) return rows.filter(isStretchRow).length;
   if (m.sum) return rows.filter(r => inSum(r, m.sum))
@@ -110,7 +111,7 @@ function metricValue(m, rows) {
 }
 
 function activeDates(uid) {
-  return new Set(S.completions.filter(r => r.user_id === uid).map(r => r.date));
+  return new Set(S.completions.filter(r => r.user_id === uid && r.kind !== 'food').map(r => r.date));
 }
 // Für die Serie zählt nur die Tages-Challenge (oder ein Joker) – die Gewohnheit nicht
 function streakDates(uid) {
@@ -448,6 +449,277 @@ function tipCard() {
 }
 
 // ================================================================
+//  Gemeinsame Reise
+// ================================================================
+function kmOf(r) {
+  const a = Number(r.amount || 0);
+  if (r.kind === 'daily') return 1;
+  if (r.kind === 'event') return 0.5;
+  if (r.kind === 'sport' || r.kind === 'workout') return a * 0.1;
+  if (r.kind === 'program') return r.key === 'run' ? a * 0.12 : 0.5;
+  if (r.kind === 'log') {
+    if (r.key === 'run') return a * 0.15;
+    if (r.key === 'bike') return a * 0.3;
+    if (r.key === 'steps') return a / 1000 * 0.7;
+    if (['walk', 'yoga', 'dance', 'swim'].includes(r.key)) return a * 0.1;
+  }
+  return 0;
+}
+const totalKm = (rows = S.completions) => rows.reduce((s, r) => s + kmOf(r), 0);
+function journeyState(km = totalKm()) {
+  let rest = km, round = 0, i = 0;
+  for (let guard = 0; guard < 50; guard++) {
+    const J = D.JOURNEYS[i], len = J.stops[J.stops.length - 1][1];
+    if (rest < len) {
+      let idx = 0; J.stops.forEach((s, k) => { if (rest >= s[1]) idx = k; });
+      const next = J.stops[idx + 1];
+      return { J, local: rest, len, idx, next, toNext: next ? next[1] - rest : 0, round, ji: i, km, key: `${J.id}:${round}:${idx}` };
+    }
+    rest -= len; i++; if (i >= D.JOURNEYS.length) { i = 0; round++; }
+  }
+  return null;
+}
+function journeyMini() {
+  const st = journeyState(); if (!st) return '';
+  const pct = Math.min(100, st.local / st.len * 100);
+  return `<button class="card jmini" data-act="tab" data-tab="challenges"><span class="jm-e">🗺️</span>
+    <span class="jm-b"><b>${fmtNum(Math.floor(st.km))} km gemeinsam</b><small>${st.next ? `Nächster Halt: ${st.next[2]} ${esc(st.next[0])} · noch ${fmtNum(Math.ceil(st.toNext))} km` : esc(st.J.name)}</small>
+    <span class="mini wide"><i style="width:${pct}%"></i></span></span></button>`;
+}
+function journeyStationCard() {
+  const st = journeyState(); if (!st || st.idx === 0) return '';
+  let seen = null; try { seen = localStorage.getItem('duo-journey-seen'); } catch {}
+  if (seen === st.key) return '';
+  const stop = st.J.stops[st.idx];
+  return `<div class="card jstation"><div class="card-h"><span class="tag purple">🗺️ Gemeinsame Reise</span><button class="x" data-act="seenStation" data-k="${esc(st.key)}">×</button></div>
+    <h2>${stop[2]} Ihr habt ${esc(stop[0])} erreicht!</h2><p class="small">${fmtNum(Math.floor(st.km))} km habt ihr zusammen geschafft. ${st.next ? `Weiter geht's nach ${esc(st.next[0])} ${st.next[2]}.` : 'Ziel erreicht – die nächste Reise wartet!'}</p></div>`;
+}
+function journeySection() {
+  const st = journeyState(); if (!st) return '';
+  const myKm = totalKm(S.completions.filter(r => r.user_id === S.user.id)), paKm = S.partner ? totalKm(S.completions.filter(r => r.user_id === S.partner.id)) : 0;
+  const stops = st.J.stops.map((s, k) => {
+    const done = k <= st.idx, here = k === st.idx;
+    return `<li class="${done ? 'done' : ''} ${here ? 'here' : ''}"><span class="jdot">${done ? s[2] : '•'}</span>
+      <span class="jname">${esc(s[0])}</span><span class="jkm">${k > st.idx ? `noch ${fmtNum(Math.ceil(s[1] - st.local))} km` : here ? '📍 hier seid ihr' : '✓'}</span></li>`;
+  }).join('');
+  return `<h2 class="sec">Gemeinsame Reise 🗺️</h2>
+  <div class="card journey">
+    <div class="card-h"><span class="tag purple">${st.J.emoji} ${esc(st.J.name)}${st.round ? ` · Runde ${st.round + 1}` : ''}</span><b>${fmtNum(Math.floor(st.km))} km</b></div>
+    <div class="bar"><i class="me" style="width:${Math.min(100, st.local / st.len * 100)}%"></i></div>
+    <div class="legend small"><span class="me">Du ${fmtNum(Math.round(myKm))} km</span>${S.partner ? `<span class="pa">${esc(S.partner.name)} ${fmtNum(Math.round(paKm))} km</span>` : ''}</div>
+    <ul class="jstops">${stops}</ul>
+    <p class="muted small">So zählt's: 1 Min. Bewegung oder Sport = 100 m · Laufen 150 m · Rad 300 m · 1.000 Schritte = 700 m · Tages-Challenge = 1 km</p>
+  </div>`;
+}
+
+// ================================================================
+//  Pinnwand-Zettel
+// ================================================================
+const noteDone = id => S.nudges.some(n => n.type === 'note-done' && n.target === id);
+function notesHtml() {
+  const mine = S.nudges.filter(n => n.type === 'note' && n.to_user === S.user.id && !noteDone(n.id)).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 3);
+  const sent = S.nudges.filter(n => n.type === 'note' && n.from_user === S.user.id && !noteDone(n.id)).slice(-1)[0];
+  return mine.map(n => `<div class="card note"><div class="pin">📌</div>
+      <p class="ntext">${esc(n.text)}</p>
+      <div class="nfoot"><span>${esc(avatarOf(n.from_user))} ${esc(nameOf(n.from_user))} · ${timeAgo(n.created_at)}</span><button class="btn small" data-act="noteDone" data-id="${n.id}">✓ Abhaken</button></div></div>`).join('')
+    + (sent ? `<p class="sentnote">📌 Dein Zettel an ${esc(S.partner?.name || '')}: „${esc(sent.text)}“ <i>noch offen</i></p>` : '');
+}
+function openNoteForm() {
+  if (!S.partner) return toast('Erst wenn ihr verbunden seid 😉');
+  const sugg = ['Heute Abend zusammen Workout? 💪', 'Stolz auf dich ❤️', 'Vergiss die Tages-Challenge nicht 😏', 'Spaziergang nach dem Essen? 🚶', 'Du schaffst das! 🔥'];
+  openSheet(`<h2>📌 Zettel für ${esc(S.partner.name)}</h2>
+    <form data-form="note" class="form"><textarea name="text" rows="3" maxlength="140" required placeholder="Schreib was Nettes …" autofocus></textarea>
+      <div class="chips">${sugg.map(t => `<button type="button" class="chip" data-act="notePick" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <button class="btn block">Anpinnen</button></form>
+    <p class="muted small">Der Zettel bleibt auf ${esc(S.partner.name)}s Startseite, bis er abgehakt wird.</p>`);
+}
+
+// ================================================================
+//  Ess-Ampel
+// ================================================================
+const foodOf = (uid, d) => S.completions.find(r => r.user_id === uid && r.kind === 'food' && r.date === d);
+function foodCard() {
+  const t = today(), y = addDays(t, -1), hour = new Date().getHours();
+  const target = !foodOf(S.user.id, y) && hour < 12 && S.completions.some(r => r.user_id === S.user.id && r.date === y) ? y : t;
+  const mine = foodOf(S.user.id, target), pa = S.partner && foodOf(S.partner.id, target);
+  if (!mine && target === t && hour < 15) return '';
+  return `<div class="card food"><div class="card-h"><span class="tag green">🥗 Ess-Ampel ${target === y ? '· gestern' : ''}</span>
+      ${S.partner ? `<span class="small muted">${esc(S.partner.name)}: ${pa ? D.FOOD[pa.key].emoji : '⏳'}</span>` : ''}</div>
+    <p class="small">${mine ? `Du: ${D.FOOD[mine.key].emoji} ${esc(D.FOOD[mine.key].label)}` : `Wie hast du ${target === y ? 'gestern' : 'heute'} gegessen? Ehrlich sein lohnt sich 😉`}</p>
+    <div class="foodbtns">${Object.entries(D.FOOD).map(([k, f]) => `<button class="fb ${mine?.key === k ? 'on' : ''}" data-act="rateFood" data-k="${k}" data-d="${target}"><span>${f.emoji}</span>${esc(f.label)}</button>`).join('')}</div></div>`;
+}
+function foodWeekHtml() {
+  const wk = weekStart(today()); const days = Array.from({ length: 7 }, (_, i) => addDays(wk, i));
+  const row = p => `<div class="fwrow"><span>${esc(p.avatar)}</span>${days.map(d => { const f = foodOf(p.id, d); return `<i>${f ? D.FOOD[f.key].emoji : d > today() ? '·' : '⚪'}</i>`; }).join('')}</div>`;
+  return `<div class="card"><div class="card-h"><span class="tag green">🥗 Ess-Ampel diese Woche</span></div>
+    <div class="fwrow head"><span></span>${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => `<i>${x}</i>`).join('')}</div>
+    ${[S.me, S.partner].filter(Boolean).map(row).join('')}
+    <p class="muted small">Abends auf „Heute“ bewerten: 🟢 +10 · 🟡 +5 · 🔴 +2 Punkte (Ehrlichkeit zählt!)</p></div>`;
+}
+
+// ================================================================
+//  Persönliche Rekorde
+// ================================================================
+const bestOf = (uid, key) => S.completions.filter(r => r.user_id === uid && r.kind === 'record' && r.key === key).reduce((m, r) => Math.max(m, Number(r.amount)), 0);
+const fmtRec = (v, unit) => !v ? '–' : unit === 'sec' ? (v >= 60 ? `${Math.floor(v / 60)}:${pad(v % 60)} Min.` : `${v} Sek.`) : `${fmtNum(v)}`;
+function recordsSection(stats) {
+  const p = S.partner;
+  const sportBest = uid => S.completions.filter(r => r.user_id === uid && r.kind === 'sport').reduce((m, r) => Math.max(m, Number(r.amount)), 0);
+  const rows = D.RECORDS.map(R => { const a = bestOf(S.user.id, R.key), b = p ? bestOf(p.id, R.key) : 0;
+    return `<tr><td>${R.emoji} ${esc(R.name)}</td><td class="${a && a >= b ? 'lead' : ''}">${fmtRec(a, R.unit)}</td><td class="${b && b > a ? 'lead' : ''}">${p ? fmtRec(b, R.unit) : '–'}</td></tr>`; }).join('');
+  const sa = sportBest(S.user.id), sb = p ? sportBest(p.id) : 0;
+  const ma = stats.users[S.user.id]?.maxStreak || 0, mb = p ? stats.users[p.id]?.maxStreak || 0 : 0;
+  return `<h2 class="sec">Rekorde 🏆 <button class="btn small" data-act="newRecord">+ Rekord</button></h2>
+  <div class="card"><table class="stats recs"><thead><tr><th></th><th class="me">Du</th><th class="pa">${esc(p?.name || '–')}</th></tr></thead><tbody>${rows}
+    <tr><td>🏅 Längste Sporteinheit</td><td class="${sa && sa >= sb ? 'lead' : ''}">${sa ? sa + ' Min.' : '–'}</td><td class="${sb > sa ? 'lead' : ''}">${sb ? sb + ' Min.' : '–'}</td></tr>
+    <tr><td>🔥 Längste Serie</td><td class="${ma && ma >= mb ? 'lead' : ''}">${ma ? ma + ' Tage' : '–'}</td><td class="${mb > ma ? 'lead' : ''}">${mb ? mb + ' Tage' : '–'}</td></tr>
+  </tbody></table><p class="muted small">👑 = Bestwert. Neuer Rekord gibt +10 Punkte und ${esc(p?.name || 'dein Partner')} bekommt Bescheid.</p></div>`;
+}
+function openRecordForm(sel) {
+  const cur = sel || D.RECORDS[0].key, R = D.RECORDS.find(x => x.key === cur);
+  const best = bestOf(S.user.id, cur);
+  openSheet(`<h2>🏆 Rekord eintragen</h2>
+    <div class="chips">${D.RECORDS.map(x => `<button class="chip ${x.key === cur ? 'on' : ''}" data-act="recordPick" data-k="${x.key}">${x.emoji} ${esc(x.name)}</button>`).join('')}</div>
+    <form data-form="record" class="form"><input type="hidden" name="key" value="${cur}">
+      ${R.unit === 'sec' ? `<label>Zeit</label><div class="row3"><div><input name="min" type="number" min="0" max="59" inputmode="numeric" placeholder="Min."></div><div><input name="sec" type="number" min="0" max="59" inputmode="numeric" placeholder="Sek." required></div><div></div></div>`
+        : `<label>Wie viele?</label><input name="amount" type="number" min="1" max="2000" inputmode="numeric" required autofocus>`}
+      <p class="muted small">Dein bisheriger Bestwert: <b>${fmtRec(best, R.unit)}</b></p>
+      <button class="btn block">Eintragen</button></form>`);
+}
+
+// ================================================================
+//  Glücksrad
+// ================================================================
+const WHEEL_COST = 250;
+const wheelFields = () => (cs().wheel && cs().wheel.length >= 3 ? cs().wheel : D.WHEEL_DEFAULT);
+const firstEmoji = s => { const m = String(s).match(/\p{Extended_Pictographic}/u); return m ? m[0] : '🎁'; };
+function wheelState(teamXp) {
+  const used = S.nudges.filter(n => n.type === 'spin').length;
+  const earned = Math.floor(teamXp / WHEEL_COST);
+  return { avail: Math.max(0, earned - used), toNext: WHEEL_COST - (teamXp % WHEEL_COST) };
+}
+function wheelSvg(fields, size = 220) {
+  const n = fields.length, r = size / 2, a = 2 * Math.PI / n;
+  const cols = ['#ff6b4a', '#ffb23f', '#14b8a6', '#7c5cff', '#e8508f', '#22c55e', '#3b82f6', '#f43f5e', '#eab308', '#06b6d4', '#a855f7', '#84cc16'];
+  let out = '';
+  fields.forEach((f, i) => {
+    const s0 = i * a - Math.PI / 2, s1 = s0 + a;
+    const x0 = r + r * Math.cos(s0), y0 = r + r * Math.sin(s0), x1 = r + r * Math.cos(s1), y1 = r + r * Math.sin(s1);
+    const mid = s0 + a / 2, tx = r + r * 0.68 * Math.cos(mid), ty = r + r * 0.68 * Math.sin(mid);
+    out += `<path d="M${r},${r} L${x0},${y0} A${r},${r} 0 ${a > Math.PI ? 1 : 0},1 ${x1},${y1} Z" fill="${cols[i % cols.length]}" stroke="#fff" stroke-width="2"/>`
+      + `<text x="${tx}" y="${ty}" font-size="${size / 9}" text-anchor="middle" dominant-baseline="central">${firstEmoji(f)}</text>`;
+  });
+  return `<svg viewBox="0 0 ${size} ${size}" class="wheelsvg">${out}<circle cx="${r}" cy="${r}" r="${size / 12}" fill="#fff" stroke="#e5e7eb" stroke-width="2"/></svg>`;
+}
+function wheelSection(teamXp) {
+  const w = wheelState(teamXp), fields = wheelFields();
+  const wins = S.nudges.filter(n => n.type === 'spin').sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
+  const redeemed = id => S.nudges.some(n => n.type === 'spin-done' && n.target === id);
+  return `<div class="card wheelcard"><div class="card-h"><span class="tag">🎡 Glücksrad</span><b>${w.avail} ${w.avail === 1 ? 'Drehung' : 'Drehungen'}</b></div>
+    <div class="wheelrow"><div class="wheelmini">${wheelSvg(fields, 120)}</div>
+      <div><p class="small">Alle ${WHEEL_COST} Team-Punkte gibt es eine Drehung. ${w.avail ? '' : `Nächste in <b>${w.toNext}</b> Punkten.`}</p>
+      <button class="btn small" data-act="openWheel" ${w.avail ? '' : 'disabled'}>Drehen!</button> <button class="btn small ghost" data-act="editWheel">Felder</button></div></div>
+    ${wins.length ? `<ul class="wins">${wins.map(n => `<li class="${redeemed(n.id) ? 'red' : ''}"><span>${esc(avatarOf(n.from_user))} ${esc(n.prize)}</span>
+      ${redeemed(n.id) ? '<small>eingelöst ✓</small>' : `<button class="link inline" data-act="spinDone" data-id="${n.id}">einlösen</button>`}</li>`).join('')}</ul>` : ''}</div>`;
+}
+let wheelRot = 0;
+function openWheelSheet() {
+  const fields = wheelFields();
+  openSheet(`<h2>🎡 Glücksrad</h2><div class="wheelbig"><div class="wptr">▼</div><div id="wheelSpin" style="transform:rotate(${wheelRot}deg)">${wheelSvg(fields, 280)}</div></div>
+    <p id="wheelRes" class="wres">Viel Glück! 🍀</p><button class="btn block" id="spinBtn" data-act="spinWheel">Drehen!</button>
+    <ul class="wlegend">${fields.map(f => `<li>${esc(f)}</li>`).join('')}</ul>`);
+}
+
+// ================================================================
+//  Sprachansage
+// ================================================================
+const voiceOn = () => { try { return localStorage.getItem('duo-voice') !== 'off'; } catch { return true; } };
+function speak(text) {
+  if (!voiceOn() || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; u.rate = 1.05;
+    const v = speechSynthesis.getVoices().find(x => /^de/i.test(x.lang)); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch {}
+}
+const sayDur = s => s < 60 ? `${s} Sekunden` : s % 60 ? `${Math.floor(s / 60)} Minuten ${s % 60} Sekunden` : `${s / 60} ${s === 60 ? 'Minute' : 'Minuten'}`;
+
+// ================================================================
+//  Duo Wrapped – Jahresrückblick
+// ================================================================
+function wrappedYear() { const t = today(); return t.slice(5, 7) === '01' ? String(Number(t.slice(0, 4)) - 1) : t.slice(0, 4); }
+const wrappedTime = () => { const md = today().slice(5); return md >= '12-28' || md <= '01-15'; };
+function wrappedData(year) {
+  const rows = S.completions.filter(r => String(r.date).startsWith(year));
+  const users = [S.me, S.partner].filter(Boolean);
+  const per = {};
+  for (const u of users) {
+    const own = rows.filter(r => r.user_id === u.id);
+    const sum = keys => own.filter(r => inSum(r, keys)).reduce((a, r) => a + Number(r.amount || 0), 0);
+    const sd = new Set([...streakDates(u.id)].filter(d => d.startsWith(year)));
+    const sports = {}; own.filter(r => r.kind === 'sport').forEach(r => sports[r.label] = (sports[r.label] || 0) + 1);
+    const wos = {}; own.filter(r => r.kind === 'workout').forEach(r => wos[r.key] = (wos[r.key] || 0) + 1);
+    const favSport = Object.entries(sports).sort((a, b) => b[1] - a[1])[0];
+    const favWo = Object.entries(wos).sort((a, b) => b[1] - a[1])[0];
+    per[u.id] = {
+      active: new Set(own.filter(r => !['joker', 'food'].includes(r.kind)).map(r => r.date)).size,
+      units: own.filter(r => SPORT_KINDS.includes(r.kind)).length,
+      minutes: Math.round(own.filter(r => ['sport', 'workout'].includes(r.kind) || (r.kind === 'log' && ['walk', 'run', 'bike', 'swim', 'dance', 'yoga'].includes(r.key))).reduce((a, r) => a + Number(r.amount || 0), 0)),
+      squats: sum(['squats']), pushups: sum(['pushups']), plank: sum(['plank']), streak: maxStreak(sd),
+      dailies: own.filter(r => r.kind === 'daily').length, doors: own.filter(r => r.kind === 'event' && String(r.key).startsWith('advent-' + year)).length,
+      records: own.filter(r => r.kind === 'record' && r.points > 0).length, greens: own.filter(r => r.kind === 'food' && r.key === 'green').length,
+      fav: favSport ? `🏅 ${favSport[0]}` : favWo ? `${(D.WORKOUTS.find(w => w.id === favWo[0]) || { emoji: '🎲', name: 'Zufalls-Workout' }).emoji} ${(D.WORKOUTS.find(w => w.id === favWo[0]) || { name: 'Zufalls-Workout' }).name}` : null,
+    };
+  }
+  const months = {}; rows.filter(r => r.kind !== 'food').forEach(r => { const m = r.date.slice(5, 7); months[m] = (months[m] || 0) + 1; });
+  const bestM = Object.entries(months).sort((a, b) => b[1] - a[1])[0];
+  const teamSd = S.partner ? new Set([...intersect(streakDates(S.me.id), streakDates(S.partner.id))].filter(d => d.startsWith(year))) : new Set();
+  const weeks = weekResults().filter(w => w.finished && addDays(w.wk, 3).startsWith(year));
+  const wins = id => weeks.filter(w => w.winner === id).length;
+  return { year, per, users, bestMonth: bestM ? parseD(`${year}-${bestM[0]}-01`).toLocaleDateString('de-DE', { month: 'long' }) : null,
+    teamStreak: maxStreak(teamSd), km: Math.floor(totalKm(rows)), journey: journeyState(totalKm(rows)),
+    duel: S.partner ? [wins(S.me.id), wins(S.partner.id)] : null, goals: weeks.filter(w => w.goalDone).length, weeks: weeks.length };
+}
+function wrappedSlides() {
+  const W = wrappedData(wrappedYear()), me = W.per[S.me.id], pa = S.partner ? W.per[S.partner.id] : null;
+  const both = (k, f = fmtNum) => `<div class="wboth"><div><span>${esc(S.me.avatar)}</span><b>${f(me[k])}</b></div>${pa ? `<div><span>${esc(S.partner.avatar)}</span><b>${f(pa[k])}</b></div>` : ''}</div>`;
+  const tot = k => (me[k] || 0) + (pa ? pa[k] || 0 : 0);
+  const sl = [];
+  sl.push(['#ff6b4a,#7c5cff', `<p class="wk">Euer Duo-Jahr</p><h1 class="wbig">${W.year}</h1><p>${S.partner ? `${esc(S.me.avatar)} + ${esc(S.partner.avatar)}` : ''}<br>Zeit für einen Rückblick! 🎉</p><p class="whint">Tippen zum Weiterblättern</p>`]);
+  sl.push(['#0ea5a4,#2563eb', `<p class="wk">Ihr wart aktiv an</p><h1 class="wbig">${fmtNum(tot('active'))}</h1><p>Tagen – zusammengezählt</p>${both('active')}`]);
+  if (tot('units') || tot('minutes')) sl.push(['#16a34a,#0ea5a4', `<p class="wk">Sporteinheiten</p><h1 class="wbig">${fmtNum(tot('units'))}</h1><p>und <b>${fmtNum(tot('minutes'))} Minuten</b> Bewegung –<br>${tot('minutes') >= 90 ? `das sind ${fmtNum(Math.round(tot('minutes') / 60))} Stunden! ⏱️` : 'jede Minute zählt! ⏱️'}</p>${both('units')}`]);
+  if (tot('squats') || tot('pushups') || tot('plank')) sl.push(['#e11d48,#f59e0b', `<p class="wk">Zusammen geschafft</p>
+    <div class="wlist">${tot('squats') ? `<p>🦵 <b>${fmtNum(tot('squats'))}</b> Kniebeugen</p>` : ''}${tot('pushups') ? `<p>💪 <b>${fmtNum(tot('pushups'))}</b> Liegestütze</p>` : ''}${tot('plank') ? `<p>🧱 <b>${tot('plank') >= 120 ? fmtNum(Math.round(tot('plank') / 60)) + '</b> Minuten' : fmtNum(tot('plank')) + '</b> Sekunden'} Plank</p>` : ''}</div>`]);
+  sl.push(['#f97316,#dc2626', `<p class="wk">Eure längste gemeinsame Serie</p><h1 class="wbig">🔥 ${W.teamStreak}</h1><p>Tage am Stück beide die Tages-Challenge!</p>${W.bestMonth ? `<p class="wsmall">Euer aktivster Monat: <b>${esc(W.bestMonth)}</b></p>` : ''}`]);
+  if (W.duel && W.weeks) {
+    const [a, b] = W.duel, champ = a > b ? S.me : b > a ? S.partner : null;
+    sl.push(['#7c3aed,#db2777', `<p class="wk">Duelle</p><h1 class="wbig">${a} : ${b}</h1><p>${esc(S.me.avatar)} vs ${esc(S.partner.avatar)}</p><p class="wsmall">${champ ? `👑 Duell-Champion: <b>${esc(champ.id === S.user.id ? 'Du!' : champ.name)}</b>` : '🤝 Perfekter Gleichstand!'}<br>🎯 ${W.goals} von ${W.weeks} Wochenzielen geschafft</p>`]);
+  }
+  if (me.fav || pa?.fav) sl.push(['#0891b2,#4f46e5', `<p class="wk">Euer Lieblings-Training</p><div class="wlist"><p>${esc(S.me.avatar)} ${esc(me.fav || '–')}</p>${pa ? `<p>${esc(S.partner.avatar)} ${esc(pa.fav || '–')}</p>` : ''}</div>`]);
+  if (W.km) sl.push(['#2563eb,#16a34a', `<p class="wk">Gemeinsam unterwegs</p><h1 class="wbig">${fmtNum(W.km)} km</h1><p>${W.journey && W.journey.idx > 0 ? `Bis nach ${esc(W.journey.J.stops[W.journey.idx][0])} ${W.journey.J.stops[W.journey.idx][2]}` : 'Die Reise hat begonnen!'}</p>`]);
+  const extras = [tot('doors') && `🎄 <b>${tot('doors')}</b> Adventstürchen`, tot('records') && `🏆 <b>${tot('records')}</b> neue Rekorde`, tot('greens') && `🟢 <b>${tot('greens')}</b> gesunde Ess-Tage`, tot('dailies') && `✅ <b>${tot('dailies')}</b> Tages-Challenges`].filter(Boolean);
+  if (extras.length) sl.push(['#b91c1c,#15803d', `<p class="wk">Und außerdem</p><div class="wlist">${extras.map(e => `<p>${e}</p>`).join('')}</div>`]);
+  sl.push(['#ff6b4a,#ec4899', `<h1 class="wbig">Auf ${Number(W.year) + 1}! 💪❤️</h1><p>Danke, dass ihr euch gegenseitig motiviert.<br>Das nächste Jahr wird noch stärker.</p><button class="btn ghost wclose" data-act="closeWrapped">Schließen</button>`]);
+  return sl;
+}
+let wrapIdx = 0;
+function openWrapped() { wrapIdx = 0; let ov = $('#wrapped'); if (!ov) { ov = document.createElement('div'); ov.id = 'wrapped'; ov.className = 'wrapped'; document.body.appendChild(ov); } renderWrapped(); }
+function renderWrapped() {
+  const ov = $('#wrapped'); if (!ov) return;
+  const sl = wrappedSlides(); wrapIdx = Math.max(0, Math.min(sl.length - 1, wrapIdx));
+  const [grad, html] = sl[wrapIdx];
+  ov.style.background = `linear-gradient(160deg, ${grad})`;
+  ov.innerHTML = `<div class="wbars">${sl.map((_, i) => `<i class="${i <= wrapIdx ? 'on' : ''}"></i>`).join('')}</div>
+    <button class="p-x wx" data-act="closeWrapped" aria-label="Schließen">✕</button>
+    <div class="wslide" data-act="wrapNav">${html}</div>`;
+}
+function wrappedCard() {
+  if (!wrappedTime()) return '';
+  return `<button class="card wrapcard" data-act="openWrapped"><span>🎁</span><div><b>Euer Duo-Jahr ${wrappedYear()} ist da!</b><small>Euer persönlicher Jahresrückblick zum Durchblättern</small></div><i>›</i></button>`;
+}
+
+// ================================================================
 //  Rezepte
 // ================================================================
 const cs = () => S.couple.settings || {};
@@ -529,8 +801,14 @@ function onRemoteChange(table, ev, row) {
   if (ev !== 'INSERT') return;
   arr.push(row);
   if (table === 'completions' && row.user_id !== S.user.id) toast(`${S.partner?.avatar || ''} ${esc(S.partner?.name || '')} ${esc(describe(row))}`);
-  if (table === 'nudges' && row.type === 'reaction') { if (row.to_user === S.user.id && row.from_user !== S.user.id) toast(`${esc(row.emoji)} ${esc(S.partner?.name || '')} reagiert auf deinen Eintrag`); }
-  else if (table === 'nudges' && row.to_user === S.user.id) toast(`👋 ${esc(S.partner?.name || '')}: ${esc(row.message)}`, 5000);
+  if (table === 'nudges' && row.from_user !== S.user.id) {
+    const pn = esc(S.partner?.name || '');
+    if (row.type === 'reaction') { if (row.to_user === S.user.id) toast(`${esc(row.emoji)} ${pn} reagiert auf deinen Eintrag`); }
+    else if (row.type === 'note') toast(`📌 Neuer Zettel von ${pn}: „${esc(row.text)}“`, 5000);
+    else if (row.type === 'note-done') { if (row.to_user === S.user.id) toast(`✓ ${pn} hat deinen Zettel abgehakt`); }
+    else if (row.type === 'spin') toast(`🎡 ${pn} hat am Glücksrad gewonnen: ${esc(row.prize)}`, 5000);
+    else if (!row.type && row.to_user === S.user.id) toast(`👋 ${pn}: ${esc(row.message)}`, 5000);
+  }
   if (table === 'rewards' && row.created_by !== S.user.id) toast(`🎁 Neue Belohnung: ${esc(row.title)}`);
   if (table === 'custom_challenges' && row.created_by !== S.user.id) toast(`🎯 Neue Challenge: ${esc(row.title)}`);
   scheduleRender();
@@ -549,6 +827,8 @@ function describe(r) {
     return `hat ${fmtNum(r.amount)} ${label} eingetragen`; }
   if (r.kind === 'custom') { const c = S.custom_challenges.find(x => x.id === r.key); return `+${fmtNum(r.amount)} ${c ? c.unit : ''} bei „${c ? c.title : 'Challenge'}“`; }
   if (r.kind === 'joker') return 'hat einen Joker eingesetzt 🃏';
+  if (r.kind === 'food') return `hat die Ess-Ampel gesetzt: ${D.FOOD[r.key]?.emoji || ''} ${D.FOOD[r.key]?.label || ''}`;
+  if (r.kind === 'record') { const RR = D.RECORDS.find(x => x.key === r.key); return `${r.points > 0 ? 'hat einen neuen Rekord 🏆' : 'hat einen Rekordversuch'}: ${RR ? fmtRec(Number(r.amount), RR.unit) + ' ' + RR.name : ''}`; }
   return 'war aktiv';
 }
 
@@ -557,6 +837,7 @@ function describe(r) {
 // ================================================================
 async function addCompletion(row, pushText = true) {
   const full = { couple_id: S.couple.id, user_id: S.user.id, date: today(), amount: 0, points: POINTS[row.kind] ?? 0, ...row };
+  const jBefore = journeyState()?.key;
   const tmpId = 'tmp-' + Math.random();
   S.completions.push({ ...full, id: tmpId, created_at: new Date().toISOString() }); render();
   try {
@@ -564,6 +845,11 @@ async function addCompletion(row, pushText = true) {
     const i = S.completions.findIndex(r => r.id === tmpId);
     if (S.completions.some(r => r.id === saved.id)) S.completions.splice(i, 1); else S.completions[i] = saved;
     render();
+    const jAfter = journeyState();
+    if (jAfter && jBefore !== jAfter.key && jAfter.idx > 0 && S.partner) {
+      const stop = jAfter.J.stops[jAfter.idx];
+      api.sendPush({ title: '🗺️ Etappe geschafft!', body: `Ihr habt ${stop[0]} ${stop[2]} erreicht – ${Math.floor(jAfter.km)} km zusammen!`, tag: 'journey' });
+    }
     if (pushText && S.partner && S.partner.settings?.notifyActivity !== false) {
       api.sendPush({ title: `${S.me.avatar} ${S.me.name} war aktiv`, body: `${S.me.name} ${describe(saved)}`, tag: 'activity' });
     }
@@ -690,6 +976,8 @@ function shortDesc(r) {
     return `${a.emoji} ${n} ${a.unit === 'steps' ? 'Schritte' : a.unit === 'reps' ? a.name : D.UNIT_LABEL[a.unit] + ' ' + a.name}`; }
   if (r.kind === 'custom') { const c = S.custom_challenges.find(x => x.id === r.key); return `🎯 +${n} ${c ? c.unit + ' · ' + c.title : ''}`; }
   if (r.kind === 'joker') return '🃏 Joker / Pausentag';
+  if (r.kind === 'food') return `${D.FOOD[r.key]?.emoji || ''} Ess-Ampel: ${D.FOOD[r.key]?.label || ''}`;
+  if (r.kind === 'record') { const RR = D.RECORDS.find(x => x.key === r.key); return `${r.points > 0 ? '🏆 Neuer Rekord' : '🎯 Rekordversuch'}: ${RR ? fmtRec(Number(r.amount), RR.unit) + ' ' + RR.name : ''}`; }
   return '✓';
 }
 function feedHtml(t) {
@@ -733,7 +1021,7 @@ function renderToday(stats) {
   const dPa = pid ? metricValue(duel.metric, rows.filter(r => r.user_id === pid)) : 0;
   const daysLeft = daysBetween(t, addDays(wk, 6));
   const greet = new Date().getHours() < 11 ? 'Guten Morgen' : new Date().getHours() < 18 ? 'Hallo' : 'Guten Abend';
-  const lastNudge = S.nudges.filter(n => n.to_user === S.user.id && n.type !== 'reaction').sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const lastNudge = S.nudges.filter(n => n.to_user === S.user.id && !n.type).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const jk = jokerOptions();
   const jokerUseful = !jk.used && jk.days.length > 0;
   const myTodayPct = ((myD ? 1 : 0) + (myH ? 1 : 0)) / 2;
@@ -756,6 +1044,9 @@ function renderToday(stats) {
   </div>
 
   ${pushCard()}
+  ${notesHtml()}
+  ${wrappedCard()}
+  ${journeyStationCard()}
   ${eventCard()}
   ${reviewCard()}
 
@@ -785,16 +1076,19 @@ function renderToday(stats) {
       : `<button class="btn green" data-act="doHabit">Erledigt ✓</button>`}
   </div>
 
+  ${foodCard()}
   ${programState() ? programCard() : ''}
 
   <div class="quick">
     <button class="qbtn" data-act="openLog">➕<span>Eintragen</span></button>
     <button class="qbtn" data-act="nudge" ${S.partner ? '' : 'disabled'}>👋<span>Anstupsen</span></button>
     <button class="qbtn" data-act="tab" data-tab="training">▶️<span>Workout</span></button>
+    <button class="qbtn" data-act="noteForm" ${S.partner ? '' : 'disabled'}>📌<span>Zettel</span></button>
     <button class="qbtn" data-act="openJoker" ${jokerUseful ? '' : 'disabled'}>🃏<span>Joker</span></button>
   </div>
 
   ${tipCard()}
+  ${journeyMini()}
 
   <div class="card">
     <div class="card-h"><span class="tag purple">Wochenziel · Team</span><span class="muted small">noch ${daysLeft} ${daysLeft === 1 ? 'Tag' : 'Tage'}</span></div>
@@ -880,6 +1174,10 @@ function renderChallenges(stats) {
     <p>${cs().stake ? `<b>${esc(cs().stake)}</b>` : '<span class="muted">Noch kein Einsatz festgelegt.</span>'}</p>
     <button class="btn small ghost" data-act="editStake">Einsatz ändern</button>
   </div>
+
+  ${wheelSection(teamXp)}
+
+  ${journeySection()}
 
   <h2 class="sec">Verlauf</h2>
   <div class="card hist2">
@@ -1081,6 +1379,10 @@ function enterStep(i) {
   player.end = Date.now() + s.dur * 1000; player.left = s.dur;
   if (s.type === 'work') { beep(1046, 0.25); try { navigator.vibrate?.(200); } catch {} }
   if (s.type === 'stretch') beep(523, 0.3);
+  { const ex = s.key ? exOf(s.key) : null, nx = s.next ? exOf(s.next) : null;
+    if (s.type === 'work' || s.type === 'stretch') speak(`${ex.name}. ${sayDur(s.dur)}${s.type === 'stretch' ? ' halten' : ''}. Los!`);
+    else if (s.type === 'prep') speak(`Gleich geht's los${nx ? ' mit ' + nx.name : ''}.`);
+    else if (s.type === 'rest') speak(s.key ? `${ex.name}. ${sayDur(s.dur)}.` : `${s.label === 'Wechseln' ? 'Wechseln' : 'Pause'}.${nx ? ' Als Nächstes: ' + nx.name : ''}`); }
   renderPlayer();
 }
 function tick() {
@@ -1089,6 +1391,7 @@ function tick() {
   if (left !== player.left) {
     player.left = left;
     if (left > 0 && left <= 3) beep(660);
+    { const st = player.steps[player.i]; if (left === 10 && st.dur >= 30 && (st.type === 'work' || st.type === 'stretch')) speak('Noch 10 Sekunden'); }
     const el = $('#p-time'); if (el) el.textContent = fmtClock(left);
     const pr = $('#p-prog'); const s = player.steps[player.i];
     if (pr) pr.style.width = (100 * (1 - left / s.dur)) + '%';
@@ -1107,7 +1410,7 @@ function renderPlayer() {
     : nx ? `${s.type === 'prep' ? 'Als Erstes' : 'Als Nächstes'}: <b>${nx.emoji} ${esc(nx.name)}</b>` : '';
   ov.className = 'player ' + s.type;
   ov.innerHTML = `
-    <div class="p-top"><button class="p-x" data-act="quitWorkout">✕</button><span>${esc(player.title)}</span><span>${idx}/${total}</span></div>
+    <div class="p-top"><button class="p-x" data-act="quitWorkout">✕</button><span>${esc(player.title)} · ${idx}/${total}</span><button class="p-x" data-act="voiceToggle" aria-label="Sprachansage">${voiceOn() ? '🔊' : '🔇'}</button></div>
     <div class="p-body">
       <div class="p-phase">${s.type === 'prep' ? 'Mach dich bereit' : esc(s.label || '')}</div>
       <div class="p-ex">${main}</div>
@@ -1122,7 +1425,7 @@ function renderPlayer() {
 }
 function finishWorkout() {
   player.done = true; clearInterval(player.timer);
-  beep(1318, 0.4); confetti();
+  beep(1318, 0.4); confetti(); speak('Geschafft! Super gemacht!');
   const ov = $('#player'); ov.className = 'player finish';
   ov.innerHTML = `<div class="p-body"><div class="p-ex">🎉 Geschafft!</div>
     <p>${esc(player.title)} · ${stepsMinutes(player.steps)} Minuten</p>
@@ -1131,7 +1434,7 @@ function finishWorkout() {
 }
 function closePlayer() {
   if (!player) return;
-  clearInterval(player.timer); try { player.wake?.release(); } catch {}
+  clearInterval(player.timer); try { player.wake?.release(); } catch {} try { speechSynthesis.cancel(); } catch {}
   player = null; $('#player')?.remove();
 }
 
@@ -1153,6 +1456,7 @@ function renderFood() {
   const exclCount = (s.excludedRecipes || []).length + (s.excludedTags || []).length + (s.excludedIngredients || []).length;
   return `
   <section class="hello"><h1>Essen 🥗</h1><p class="muted">Leicht, eiweißreich und macht satt. Mengen jeweils für euch zwei.</p></section>
+  ${foodWeekHtml()}
   <h2 class="sec">Vorschläge für heute</h2>
   <div class="card list">
     ${br ? recipeCard(br, '<span class="tag small">Frühstück</span>') : ''}
@@ -1292,12 +1596,16 @@ function renderUs(stats) {
   <section class="hello"><h1>Wir zwei 📊</h1></section>
   <div class="card profs">${prof(S.me, me, 'me')}${pa ? prof(S.partner, pa, 'pa') : '<div class="prof pa"><div class="p-av">❔</div><b>Noch niemand</b><small>Code: ' + esc(S.couple.code) + '</small></div>'}</div>
 
+  <button class="btn block ghost" data-act="openWrapped">🎁 Jahresrückblick ${wrappedYear()} ansehen</button>
+
   <h2 class="sec">Letzte 4 Wochen</h2>
   <div class="card">${heatmap()}</div>
 
   <h2 class="sec">Gesamt</h2>
   <div class="card"><table class="stats"><thead><tr><th></th><th class="me">Du</th><th class="pa">${esc(S.partner?.name || '–')}</th></tr></thead>
     <tbody>${rowsT.map(([l, k]) => `<tr><td>${l}</td><td>${fmtNum(me[k])}</td><td>${pa ? fmtNum(pa[k]) : '–'}</td></tr>`).join('')}</tbody></table></div>
+
+  ${recordsSection(stats)}
 
   <h2 class="sec">Abzeichen</h2>
   <div class="badges">${BADGES.map(b => { const a = b.ok(me), c = pa && b.ok(pa);
@@ -1322,6 +1630,7 @@ function renderUs(stats) {
     <div class="set"><span>Profil</span><button class="btn small ghost" data-act="editProfile">${esc(S.me.avatar)} ${esc(S.me.name)} ✎</button></div>
     <div class="set"><span>Schwierigkeit</span><div class="seg">${[['leicht', 'Leicht'], ['normal', 'Normal'], ['stark', 'Stark']].map(([k, l]) => `<button class="${(cs().difficulty || 'normal') === k ? 'on' : ''}" data-act="difficulty" data-k="${k}">${l}</button>`).join('')}</div></div>
     <p class="muted small">Gilt für euch beide. Die Challenges werden außerdem alle 2 Wochen automatisch etwas schwerer (aktuell Stufe ${levelAt()} von 8).</p>
+    <label class="toggle"><input type="checkbox" data-act="voiceToggle" ${voiceOn() ? 'checked' : ''}> 🗣️ Sprachansage im Workout</label>
     <label class="toggle"><input type="checkbox" data-act="winterToggle" ${(() => { try { return localStorage.getItem('duo-winter') !== 'off'; } catch { return true; } })() ? 'checked' : ''}> ❄️ Winter-Theme mit Schnee im Dezember</label>
     <div class="set"><span>🔔 Benachrichtigungen</span>${S.push?.thisDevice ? '<span class="okpill">aktiv ✓</span>' : '<button class="btn small" data-act="enablePush" id="pushBtn">Aktivieren</button>'}</div>
     ${api.demo ? '' : `<p class="small pushstat">Dieses Handy: ${S.push?.thisDevice ? '✅' : '❌ aus'} · ${esc(S.partner?.name || 'Partner/in')}: ${S.push?.partner == null ? '–' : S.push.partner > 0 ? '✅' : '❌ noch nicht aktiviert'}</p>
@@ -1703,6 +2012,41 @@ const actions = {
   sportQuick: d => { $('[data-form=sport] [name=amount]').value = d.v; },
   openJoker,
   dayDetail: d => openDay(d.d),
+  noteForm: () => openNoteForm(),
+  notePick: d => { $('[data-form=note] [name=text]').value = d.v; },
+  noteDone: async d => { const n = S.nudges.find(x => x.id === d.id); await insertRow('nudges', { type: 'note-done', target: d.id, to_user: n?.from_user, from_user: S.user.id }); toast('✓ Abgehakt'); },
+  rateFood: async d => {
+    const old = foodOf(S.user.id, d.d); if (old && old.key === d.k) return;
+    if (old) await removeCompletion(old.id);
+    await addCompletion({ kind: 'food', key: d.k, date: d.d, points: D.FOOD[d.k].points }, false);
+    toast(`${D.FOOD[d.k].emoji} Eingetragen (+${D.FOOD[d.k].points})`);
+  },
+  newRecord: () => openRecordForm(),
+  recordPick: d => openRecordForm(d.k),
+  seenStation: d => { try { localStorage.setItem('duo-journey-seen', d.k); } catch {} render(); },
+  openWheel: () => openWheelSheet(),
+  editWheel: () => openSheet(`<h2>🎡 Glücksrad-Felder</h2><form data-form="wheel" class="form"><label>Ein Feld pro Zeile (3–12), am besten mit Emoji vorne</label>
+    <textarea name="fields" rows="9">${esc(wheelFields().join('\n'))}</textarea><button class="btn block">Speichern</button></form>`),
+  spinDone: d => insertRow('nudges', { type: 'spin-done', target: d.id, from_user: S.user.id, to_user: S.partner?.id || S.user.id }),
+  spinWheel: async (d, el) => {
+    const w = wheelState(computeStats().teamXp); if (!w.avail) return toast('Keine Drehung verfügbar.');
+    el.disabled = true;
+    const fields = wheelFields(), n = fields.length, k = crypto.getRandomValues(new Uint32Array(1))[0] % n, seg = 360 / n;
+    wheelRot += 360 * 5 + ((360 - (k * seg + seg / 2)) - (wheelRot % 360) + 360) % 360;
+    const wEl = $('#wheelSpin'); wEl.style.transition = 'transform 4.2s cubic-bezier(.17,.67,.12,1)'; wEl.style.transform = `rotate(${wheelRot}deg)`;
+    try { const ac = (audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()); ac.resume(); } catch {}
+    await new Promise(r => setTimeout(r, 4300));
+    const prize = fields[k];
+    const res = $('#wheelRes'); if (res) res.innerHTML = `🎉 <b>${esc(prize)}</b>`;
+    beep(1318, 0.3); confetti();
+    await insertRow('nudges', { type: 'spin', prize, from_user: S.user.id, to_user: S.partner?.id || S.user.id });
+    if (S.partner) api.sendPush({ title: `🎡 ${S.me.name} hat gedreht!`, body: `Gewinn: ${prize} – du bist dran 😄`, tag: 'spin' });
+    const b2 = $('#spinBtn'); if (b2) { b2.textContent = 'Schließen'; b2.dataset.act = 'closeSheet'; b2.disabled = false; }
+  },
+  openWrapped: () => openWrapped(),
+  closeWrapped: () => $('#wrapped')?.remove(),
+  wrapNav: (d, el, ev) => { const x = ev.clientX ?? innerWidth; wrapIdx += x < innerWidth / 3 ? -1 : 1; renderWrapped(); },
+  voiceToggle: (d, el) => { const on = el.type === 'checkbox' ? el.checked : !voiceOn(); try { localStorage.setItem('duo-voice', on ? 'on' : 'off'); } catch {} if (on) speak('Sprachansage an'); else try { speechSynthesis.cancel(); } catch {} if (player) renderPlayer(); else render(); },
   feedAll: () => { S.feedAll = !S.feedAll; render(); },
   testPush: async () => { const res = await api.sendPush({ title: '🔔 Test', body: 'Benachrichtigungen funktionieren! 💪', tag: 'test', to: 'self' }); toast(pushDiag(res, true), 6000); },
   dismissPush: () => { try { localStorage.setItem('duo-push-x', today()); } catch {} render(); },
@@ -1858,6 +2202,30 @@ const forms = {
     clearInterval(restTimer); closeSheet();
     await addCompletion({ ...meta, amount: sets.slice(0, -1).reduce((a, b) => a + b, 0) + last });
     S.progSets = null; confetti(); toast('💪 Einheit geschafft!');
+  },
+  note: async f => {
+    const text = f.text.value.trim(); if (!text) return; closeSheet();
+    await insertRow('nudges', { type: 'note', text, to_user: S.partner.id, from_user: S.user.id });
+    toast('📌 Angepinnt!');
+    const res = await api.sendPush({ title: `📌 Zettel von ${S.me.name}`, body: text, tag: 'note' });
+    if (!(res.ok && res.sent > 0) && !res.demo) toast(pushDiag(res, false), 6000);
+  },
+  record: async f => {
+    const key = f.key.value, R0 = D.RECORDS.find(x => x.key === key);
+    const amount = R0.unit === 'sec' ? (Number(f.min?.value) || 0) * 60 + (Number(f.sec.value) || 0) : Number(f.amount.value);
+    if (!(amount > 0)) return;
+    const prev = bestOf(S.user.id, key), paBest = S.partner ? bestOf(S.partner.id, key) : 0, isPR = amount > prev;
+    closeSheet();
+    await addCompletion({ kind: 'record', key, amount, points: isPR ? 10 : 0 }, false);
+    if (isPR) {
+      confetti(); toast(`🏆 Neuer Rekord: ${fmtRec(amount, R0.unit)} ${esc(R0.name)}!${S.partner && paBest && amount > paBest ? ` Du hast ${esc(S.partner.name)} überholt! 😎` : ''}`, 5000);
+      if (S.partner) api.sendPush({ title: `🏆 Neuer Rekord von ${S.me.name}`, body: `${fmtRec(amount, R0.unit)} ${R0.name}${paBest && amount > paBest ? ' – dein Rekord ist geschlagen! 😏' : ''}`, tag: 'record' });
+    } else toast(`💪 Eingetragen. Dein Rekord bleibt ${fmtRec(prev, R0.unit)}.`);
+  },
+  wheel: async f => {
+    const fields = f.fields.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 12);
+    if (fields.length < 3) throw new Error('Mindestens 3 Felder bitte.');
+    closeSheet(); await setCoupleSettings({ wheel: fields }); toast('🎡 Gespeichert');
   },
   custom: async f => {
     closeSheet();

@@ -101,6 +101,7 @@ export const DUELS = [
   { id: 'active',  title: 'Wer hat mehr aktive Tage?', metric: 'activeDays', unit: 'Tage' },
   { id: 'workouts',title: 'Wer macht mehr Sporteinheiten?', metric: { count: ['workout','sport','program'] }, unit: 'Einheiten' },
   { id: 'dailies', title: 'Wer erledigt mehr Tages-Challenges?', metric: { count: ['daily','habit'] }, unit: 'Challenges' },
+  { id: 'food',    title: 'Wer isst gesünder? (Ess-Ampel)', metric: 'foodScore', unit: 'Ampel-Punkte' },
 ];
 
 // Geführte Workouts. work/rest in Sekunden.
@@ -382,3 +383,37 @@ export const ADVENT_SURPRISES = [
   '🌙 Morgen ist Heiligabend – genießt die Feiertage, ihr habt es euch verdient.',
   '🎄 Frohe Weihnachten euch beiden! ❤️ Danke, dass ihr euch gegenseitig motiviert.',
 ];
+
+// ---- Gemeinsame Reise: Etappen mit Kilometern ab Start ----
+// Umrechnung: 1 Min. Bewegung/Sport = 100 m, Laufen 150 m, Rad 300 m, 1.000 Schritte = 700 m, jede Tages-Challenge = 1 km
+export const JOURNEYS = [
+  { id: 'alpen', name: 'Über die Alpen nach Rom', emoji: '🇮🇹', stops: [
+    ['Start: München', 0, '🍺'], ['Garmisch', 90, '🏔️'], ['Innsbruck', 150, '⛷️'], ['Brennerpass', 190, '🗻'], ['Bozen', 270, '🍎'],
+    ['Gardasee', 360, '🌊'], ['Verona', 430, '🎭'], ['Bologna', 570, '🍝'], ['Florenz', 670, '🎨'], ['Siena', 740, '🍷'], ['Rom', 950, '🏛️']] },
+  { id: 'kueste', name: 'Die Küste entlang nach Barcelona', emoji: '🇪🇸', stops: [
+    ['Start: Rom', 0, '🏛️'], ['Pisa', 350, '🗼'], ['Genua', 520, '⚓'], ['Monaco', 690, '🏎️'], ['Nizza', 710, '🌴'], ['Marseille', 900, '⛵'],
+    ['Montpellier', 1070, '☀️'], ['Barcelona', 1400, '🥘']] },
+  { id: 'paris', name: 'Von Barcelona nach Paris', emoji: '🇫🇷', stops: [
+    ['Start: Barcelona', 0, '🥘'], ['Pyrenäen', 160, '🏔️'], ['Toulouse', 390, '🚀'], ['Bordeaux', 640, '🍷'], ['Loire-Schlösser', 950, '🏰'], ['Paris', 1100, '🗼']] },
+];
+
+// ---- Persönliche Rekorde ----
+export const RECORDS = [
+  { key: 'pushups', name: 'Liegestütze am Stück', emoji: '💪', unit: 'Wdh.' },
+  { key: 'squats', name: 'Kniebeugen am Stück', emoji: '🦵', unit: 'Wdh.' },
+  { key: 'plank', name: 'Plank halten', emoji: '🧱', unit: 'sec' },
+  { key: 'wallsit', name: 'Wandsitzen', emoji: '🪑', unit: 'sec' },
+  { key: 'sideplank', name: 'Seitstütz', emoji: '📐', unit: 'sec' },
+  { key: 'jacks', name: 'Hampelmänner in 1 Minute', emoji: '⭐', unit: 'Wdh.' },
+  { key: 'crunches', name: 'Crunches am Stück', emoji: '🔥', unit: 'Wdh.' },
+];
+
+// ---- Ess-Ampel ----
+export const FOOD = {
+  green:  { emoji: '🟢', label: 'Gesund gegessen', points: 10, score: 2 },
+  yellow: { emoji: '🟡', label: 'Ging so', points: 5, score: 1 },
+  red:    { emoji: '🔴', label: 'Eher ungesund', points: 2, score: 0 },
+};
+
+// ---- Glücksrad: Vorschläge (eigene Felder in der App anpassbar) ----
+export const WHEEL_DEFAULT = ['💆 Massage', '🎬 Filmauswahl', '🍳 Frühstück ans Bett', '🧽 Abwasch-Pause', '🍫 Ein Stück Schoki', '🛁 Wellness-Abend', '🎮 Spieleabend', '☕ Kaffee ans Bett'];

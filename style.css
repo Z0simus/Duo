@@ -484,3 +484,81 @@ button.hm { border: 0; font: inherit; cursor: pointer; padding: 0; }
 .x.sm { font-size: 18px; padding: 0 2px; }
 .feed2 .rpick { padding: 2px 0 8px 34px; }
 .center-link { display: block; margin: 8px auto 0; }
+
+/* Schnellzugriff: 5 Knöpfe */
+.quick { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.qbtn { padding: 10px 2px; font-size: 20px; }
+.qbtn span { font-size: 11px; }
+
+/* Pinnwand-Zettel */
+.note { position: relative; background: #fff4b8; color: #3d3200; transform: rotate(-1deg); box-shadow: 0 6px 16px rgba(120,90,0,.18); padding-top: 20px; }
+.note .pin { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); font-size: 24px; }
+.note .ntext { font-size: 17px; font-weight: 600; margin: 0 0 10px; white-space: pre-wrap; }
+.nfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.note .btn.small { background: #3d3200; box-shadow: none; }
+.sentnote { font-size: 13px; color: var(--muted); margin: -4px 6px 12px; }
+.sentnote i { font-style: normal; color: var(--accent); }
+
+/* Ess-Ampel */
+.foodbtns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.fb { border: 1.5px solid var(--line); background: var(--card); border-radius: 12px; padding: 8px 4px; font-size: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; color: var(--text); font-family: inherit; }
+.fb span { font-size: 22px; }
+.fb.on { border-color: var(--green); background: color-mix(in srgb, var(--green) 12%, var(--card)); font-weight: 700; }
+.fwrow { display: grid; grid-template-columns: 30px repeat(7, 1fr); align-items: center; text-align: center; padding: 3px 0; }
+.fwrow span { font-size: 18px; } .fwrow i { font-style: normal; font-size: 16px; }
+.fwrow.head i { font-size: 11px; color: var(--muted); }
+
+/* Reise */
+.jmini { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; cursor: pointer; color: var(--text); font: inherit; }
+.jm-e { font-size: 30px; } .jm-b { flex: 1; } .jm-b b { display: block; } .jm-b small { display: block; color: var(--muted); font-size: 12px; }
+.jm-b .mini { display: block; margin: 6px 0 0; }
+.jstation { background: linear-gradient(135deg, var(--card), color-mix(in srgb, var(--purple) 12%, var(--card))); }
+.journey .bar i.me { background: linear-gradient(90deg, var(--me), var(--purple)); }
+.jstops { list-style: none; padding: 0; margin: 12px 0 4px; position: relative; }
+.jstops::before { content: ''; position: absolute; left: 15px; top: 10px; bottom: 10px; width: 2px; background: var(--line); }
+.jstops li { position: relative; display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; color: var(--muted); }
+.jstops li.done { color: var(--text); }
+.jstops li.here { font-weight: 700; }
+.jdot { width: 32px; height: 32px; border-radius: 50%; background: var(--card); border: 2px solid var(--line); display: grid; place-items: center; font-size: 15px; z-index: 1; flex-shrink: 0; }
+.jstops li.done .jdot { border-color: var(--purple); }
+.jstops li.here .jdot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--purple) 25%, transparent); }
+.jname { flex: 1; } .jkm { font-size: 12px; }
+
+/* Rekorde */
+.recs td.lead { color: var(--accent); font-weight: 800; }
+.recs td.lead::after { content: ' 👑'; font-size: 11px; }
+
+/* Glücksrad */
+.wheelrow { display: flex; align-items: center; gap: 14px; }
+.wheelmini { width: 110px; flex-shrink: 0; }
+.wheelsvg { width: 100%; height: auto; display: block; filter: drop-shadow(0 4px 10px rgba(0,0,0,.15)); }
+.wheelbig { position: relative; width: 280px; max-width: 80vw; margin: 8px auto; }
+.wptr { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); z-index: 2; font-size: 26px; color: var(--accent); text-shadow: 0 2px 4px rgba(0,0,0,.3); }
+.wres { text-align: center; font-size: 18px; margin: 10px 0; }
+.wlegend { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; font-size: 13px; }
+.wlegend li { background: var(--bg); border-radius: 99px; padding: 3px 10px; }
+.wins { list-style: none; padding: 0; margin: 10px 0 0; font-size: 14px; }
+.wins li { display: flex; justify-content: space-between; padding: 5px 0; border-top: 1px solid var(--line); }
+.wins li.red { opacity: .55; } .wins small { color: var(--green); }
+
+/* Duo Wrapped */
+.wrapped { position: fixed; inset: 0; z-index: 46; color: #fff; display: flex; flex-direction: column; transition: background .5s; }
+.wbars { display: flex; gap: 4px; padding: calc(10px + env(safe-area-inset-top)) 14px 0; }
+.wbars i { flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,.35); }
+.wbars i.on { background: #fff; }
+.wx { position: absolute; right: 14px; top: calc(22px + env(safe-area-inset-top)); z-index: 2; }
+.wslide { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px 28px calc(30px + env(safe-area-inset-bottom)); cursor: pointer; animation: wfade .45s ease; user-select: none; }
+@keyframes wfade { from { opacity: 0; transform: translateY(16px) scale(.98); } }
+.wk { text-transform: uppercase; letter-spacing: .14em; font-size: 14px; opacity: .85; margin: 0 0 6px; }
+.wbig { font-size: 72px; line-height: 1; margin: 6px 0 12px; font-weight: 900; letter-spacing: -.03em; text-shadow: 0 4px 24px rgba(0,0,0,.2); }
+.wslide p { font-size: 18px; max-width: 340px; }
+.wsmall { font-size: 15px !important; opacity: .9; }
+.whint { font-size: 13px !important; opacity: .7; margin-top: 30px; }
+.wboth { display: flex; gap: 14px; margin-top: 18px; }
+.wboth div { background: rgba(255,255,255,.18); border-radius: 18px; padding: 10px 18px; min-width: 100px; }
+.wboth span { font-size: 28px; display: block; } .wboth b { font-size: 26px; }
+.wlist p { font-size: 22px; margin: 10px 0; }
+.wclose { color: #fff !important; border-color: rgba(255,255,255,.6) !important; margin-top: 24px; }
+.wrapcard { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; cursor: pointer; text-align: left; color: #fff; font: inherit;
+  background: linear-gradient(135deg, #ff6b4a, #7c5cff); }
+.wrapcard > span { font-size: 34px; } .wrapcard div { flex: 1; } .wrapcard small { display: block; opacity: .9; } .wrapcard i { font-style: normal; font-size: 24px; }
