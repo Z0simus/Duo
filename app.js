@@ -48,7 +48,7 @@ const LEVEL_XP = 150;
 const S = {
   user: null, me: null, partner: null, couple: null, profiles: [],
   completions: [], custom_challenges: [], rewards: [], nudges: [], shopping_items: [], weights: [],
-  tab: localStorage.getItem('duo-tab') || 'heute',
+  tab: 'heute',
   screen: 'loading', authMode: 'login', recipeFilter: 'all', loaded: false,
 };
 let api;
@@ -112,6 +112,10 @@ function metricValue(m, rows) {
 function activeDates(uid) {
   return new Set(S.completions.filter(r => r.user_id === uid).map(r => r.date));
 }
+// Für die Serie zählt nur die Tages-Challenge (oder ein Joker) – die Gewohnheit nicht
+function streakDates(uid) {
+  return new Set(S.completions.filter(r => r.user_id === uid && (r.kind === 'daily' || r.kind === 'joker')).map(r => r.date));
+}
 function currentStreak(set) {
   let d = today(); if (!set.has(d)) d = addDays(d, -1);
   let n = 0; while (set.has(d)) { n++; d = addDays(d, -1); }
@@ -171,8 +175,8 @@ function computeStats() {
     const hours = own.map(r => new Date(r.created_at).getHours());
     out[u.id] = {
       xp, level: 1 + Math.floor(xp / LEVEL_XP), levelProgress: (xp % LEVEL_XP) / LEVEL_XP,
-      streak: currentStreak(act), maxStreak: maxStreak(act),
-      activeDays: [...act].length,
+      streak: currentStreak(streakDates(u.id)), maxStreak: maxStreak(streakDates(u.id)),
+      activeDays: [...act].filter(d => S.completions.some(r => r.user_id === u.id && r.date === d && r.kind !== 'joker')).length,
       squats: sum(['squats']), pushups: sum(['pushups']), plank: sum(['plank']),
       move: sum(['walk', 'run', 'bike', 'swim', 'dance', 'yoga', 'sport']),
       sportKinds: new Set(own.filter(r => r.kind === 'sport').map(r => String(r.label || '').toLowerCase())).size,
@@ -184,7 +188,7 @@ function computeStats() {
       goals, duelsWon, weights: S.weights.filter(w => w.user_id === u.id).length,
     };
   }
-  const teamAct = S.partner ? intersect(activeDates(S.me.id), activeDates(S.partner.id)) : new Set();
+  const teamAct = S.partner ? intersect(streakDates(S.me.id), streakDates(S.partner.id)) : new Set();
   return { users: out, weeks, teamStreak: currentStreak(teamAct), teamXp: Object.values(out).reduce((a, s) => a + s.xp, 0) };
 }
 
@@ -272,29 +276,37 @@ function adventCard() {
 function openAdvent() {
   let ov = $('#advent');
   if (!ov) { ov = document.createElement('div'); ov.id = 'advent'; ov.className = 'advent'; document.body.appendChild(ov); document.body.classList.add('noscroll'); }
-  renderAdvent();
+  renderAdvent(); setThemeColor();
 }
-function closeAdvent() { $('#advent')?.remove(); if (!$('#sheet').classList.contains('open')) document.body.classList.remove('noscroll'); }
+function closeAdvent() { $('#advent')?.remove(); setThemeColor(); if (!$('#sheet').classList.contains('open')) document.body.classList.remove('noscroll'); }
 function renderAdvent(justOpened) {
   const ov = $('#advent'); if (!ov) return;
   const E = ADVENT(), day = adventDayToday(), opened = adventOpened();
   const cnt = uid => Array.from({ length: 24 }, (_, i) => i + 1).filter(n => adventDone(uid, n)).length;
-  const doors = adventOrder().map((n, i) => {
+  const doors = adventOrder().map(n => {
     const me = adventDone(S.user.id, n), pa = S.partner && adventDone(S.partner.id, n);
     const isOpen = n <= day && (opened.has(n) || me);
     const style = n === 24 ? 'gold big' : DOOR_STYLES[hashSeed(S.couple.id + n) % DOOR_STYLES.length];
-    return `<button class="door ${style} ${isOpen ? 'open' : ''} ${n === day ? 'today' : ''} ${n > day ? 'locked' : ''} ${justOpened === n ? 'anim' : ''}"
+    return `<button class="door ${style} ${isOpen ? 'open' : ''} ${n === day && !isOpen ? 'today' : ''} ${n > day ? 'locked' : ''} ${justOpened === n ? 'anim' : ''}"
         data-act="adventDoor" data-n="${n}" aria-label="Türchen ${n}">
-      <span class="inside">${lastEmoji(E.items[n - 1])}${me ? '<i class="ck me">✓</i>' : ''}${pa ? `<i class="ck pa">${esc(S.partner.avatar)}</i>` : ''}</span>
-      <span class="front"><b>${n}</b></span></button>`;
+      <span class="inside"><span class="ie">${lastEmoji(E.items[n - 1])}</span>${me ? '<i class="ck me">✓</i>' : ''}${pa ? `<i class="ck pa">${esc(S.partner.avatar)}</i>` : ''}</span>
+      <span class="front"><span class="lf"></span><span class="rf"></span><span class="gtag">${n}</span></span></button>`;
   }).join('');
+  const bulbs = Array.from({ length: 14 }, (_, i) => `<i style="--d:${(i * 0.37) % 1.6}s"></i>`).join('');
   ov.innerHTML = `
-    <div class="adv-top"><button class="p-x" data-act="closeAdvent" aria-label="Schließen">✕</button><b>🎄 Adventskalender</b><span></span></div>
+    <div class="adv-sky"></div>
+    <div class="adv-top"><button class="p-x" data-act="closeAdvent" aria-label="Schließen">✕</button><span class="moon">🌙</span></div>
     <div class="adv-scroll">
-      <p class="adv-sub">${day === 0 ? 'Ab dem 1. Dezember öffnet sich jeden Tag ein Türchen. Findet ihr es?' : day > 24 ? 'Frohe Weihnachten! 🎅' : `Heute ist <b>Türchen ${day}</b> dran. Findest du es? 🔍`}</p>
+      <div class="lights">${bulbs}</div>
+      <h1 class="adv-title">Adventskalender</h1>
+      <p class="adv-sub">${day === 0 ? 'Ab dem 1. Dezember öffnet sich jeden Tag ein Türchen. Findet ihr es?' : day > 24 ? 'Frohe Weihnachten! 🎅' : `Heute ist <b>Türchen ${day}</b> dran – findest du es? 🔍`}</p>
       <div class="adv-score"><span class="me">${esc(S.me.avatar)} ${cnt(S.user.id)}/24</span>${S.partner ? `<span class="pa">${esc(S.partner.avatar)} ${cnt(S.partner.id)}/24</span>` : ''}</div>
-      <div class="adv-grid">${doors}<div class="door deco">🎄</div><div class="door deco">⛄</div><div class="door deco">⭐</div><div class="door deco">🦌</div></div>
-      <p class="adv-sub small">Verpasste Türchen könnt ihr nachholen. 🎅</p>
+      <div class="adv-frame"><div class="adv-grid">${doors}<div class="door deco">🎄</div><div class="door deco">⛄</div><div class="door deco">🦌</div><div class="door deco">🔔</div></div></div>
+      <p class="adv-sub small">Verpasste Türchen könnt ihr nachholen 🎅</p>
+      <svg class="hills" viewBox="0 0 400 70" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 40 Q60 10 120 34 T240 30 T330 38 T400 26 V70 H0Z" fill="#dfe9f5"/>
+        <path d="M0 52 Q70 30 150 50 T300 46 T400 44 V70 H0Z" fill="#fff"/>
+      </svg>
     </div>`;
 }
 function openDoor(n) {
@@ -328,6 +340,14 @@ function winterActive() {
   const md = today().slice(5);
   return !off && md >= '12-01' && md <= '12-26';
 }
+// Statusleiste / Systemleisten in der Hintergrundfarbe (keine orangen Balken)
+function setThemeColor() {
+  document.querySelectorAll('meta[name="theme-color"][media]').forEach(m => m.remove());
+  let m = document.querySelector('meta[name="theme-color"]');
+  if (!m) { m = document.createElement('meta'); m.name = 'theme-color'; document.head.appendChild(m); }
+  const c = $('#advent') ? '#0b1730' : getComputedStyle(document.body).backgroundColor;
+  if (m.content !== c) m.content = c;
+}
 function applyWinter() {
   const on = S.screen === 'main' && winterActive();
   document.body.classList.toggle('winter', on);
@@ -342,6 +362,7 @@ function applyWinter() {
     }
     document.body.appendChild(snow);
   } else if (!on && snow) snow.remove();
+  setThemeColor();
 }
 
 function eventCard() {
@@ -366,6 +387,10 @@ function eventCard() {
   </div>`;
 }
 
+function isoWeek(ds0) { const d = parseD(ds0); d.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7);
+  const w1 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - w1) / 864e5 - 3 + (w1.getDay() + 6) % 7) / 7); }
+function shortRange(wk) { const a = parseD(wk), b = parseD(addDays(wk, 6));
+  return `${a.getDate()}.${a.getMonth() !== b.getMonth() ? (a.getMonth() + 1) + '.' : ''}–${b.getDate()}.${b.getMonth() + 1}.`; }
 function weekReview(wk) {
   const rows = rowsInWeek(wk), res = weekResults().find(w => w.wk === wk);
   if (!res) return null;
@@ -600,7 +625,7 @@ function scheduleRender() {
 }
 function render() {
   const app = $('#app');
-  if (S.screen !== 'main') { app.innerHTML = renderGate(); return; }
+  if (S.screen !== 'main') { app.innerHTML = renderGate(); setThemeColor(); return; }
   const a = document.activeElement;
   if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA/.test(a.tagName) && !/checkbox|radio/.test(a.type) && a.value) { a.addEventListener('blur', scheduleRender, { once: true }); return; }
   const scroll = window.scrollY;
@@ -620,7 +645,6 @@ function render() {
         .map(([id, ic, l]) => `<button class="${S.tab === id ? 'on' : ''}" data-act="tab" data-tab="${id}"><span>${ic}</span>${l}</button>`).join('')}
     </nav>`;
   window.scrollTo(0, scroll);
-  if (S.tab === 'wir') refreshPushButton();
   applyWinter();
   if ($('#advent')) renderAdvent();
 }
@@ -680,10 +704,8 @@ function renderToday(stats) {
   const greet = new Date().getHours() < 11 ? 'Guten Morgen' : new Date().getHours() < 18 ? 'Hallo' : 'Guten Abend';
   const lastNudge = S.nudges.filter(n => n.to_user === S.user.id && n.type !== 'reaction').sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const feed = S.completions.filter(r => !String(r.id).startsWith('tmp')).slice().sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 8);
-  const myJokerUsed = rows.some(r => r.user_id === S.user.id && r.kind === 'joker');
-  const myDates = activeDates(S.user.id);
-  const yest = addDays(t, -1);
-  const jokerUseful = !myJokerUsed && ((!myDates.has(yest) && myDates.has(addDays(t, -2))) || !myDates.has(t));
+  const jk = jokerOptions();
+  const jokerUseful = !jk.used && jk.days.length > 0;
   const myTodayPct = ((myD ? 1 : 0) + (myH ? 1 : 0)) / 2;
   const paTodayPct = ((paD ? 1 : 0) + (paH ? 1 : 0)) / 2;
 
@@ -703,6 +725,7 @@ function renderToday(stats) {
     ${S.partner ? ring(paTodayPct, S.partner.name, S.partner.avatar, 'pa') : ring(0, '…', '❔', 'pa')}
   </div>
 
+  ${pushCard()}
   ${eventCard()}
   ${reviewCard()}
 
@@ -833,13 +856,17 @@ function renderChallenges(stats) {
   </div>
 
   <h2 class="sec">Verlauf</h2>
-  <div class="card">
-    ${weeks.map(w => `<div class="hist">
-      <div class="hist-d">${w.wk === weekStart(t) ? '<b>Diese Woche</b>' : 'Woche ab ' + fmtDay(w.wk)}${w.finished ? ` · <button class="link inline" data-act="openReview" data-wk="${w.wk}">Rückblick ansehen</button>` : ''}</div>
-      <div>${w.goalDone ? '✅' : w.finished ? '❌' : '⏳'} ${esc(w.goal.title)} <small class="muted">(${fmtNum(w.goalVal)}/${fmtNum(w.goal.target)})</small></div>
-      <div>⚔️ ${esc(w.duel.title)} <small class="muted">${fmtNum(w.vals[0])} : ${fmtNum(w.vals[1])}</small>
-        ${w.finished ? (w.winner === 'tie' ? ' · Unentschieden 🤝' : w.winner ? ` · 🏆 ${esc(nameOf(w.winner))}` : '') : ''}</div>
-    </div>`).join('')}
+  <div class="card hist2">
+    ${weeks.map(w => {
+      const cur = !w.finished, v0 = w.vals[0], v1 = w.vals[1];
+      const crown = w.winner === 'tie' ? '🤝' : w.winner ? esc(avatarOf(w.winner)) + '👑' : '';
+      return `<button class="hrow ${cur ? 'cur' : ''}" data-act="openReview" data-wk="${w.wk}">
+        <span class="hw"><b>${cur ? 'Diese Woche' : 'KW ' + isoWeek(w.wk)}</b><small>${shortRange(w.wk)}</small></span>
+        <span class="hg ${w.goalDone ? 'ok' : cur ? 'run' : 'no'}" title="${esc(w.goal.title)}">🎯 ${w.goalDone ? '✓' : `${fmtNum(w.goalVal)}/${fmtNum(w.goal.target)}`}</span>
+        <span class="hd" title="${esc(w.duel.title)}">⚔️ <i class="me">${fmtNum(v0)}</i>:<i class="pa">${fmtNum(v1)}</i> <em>${crown}</em></span>
+        <span class="chev">›</span></button>`;
+    }).join('')}
+    <p class="muted small hist-legend">🎯 Wochenziel · ⚔️ Duell (Du : ${esc(S.partner?.name || '…')}) · antippen für den Rückblick</p>
   </div>
   ${oldCustom.length ? `<h2 class="sec">Beendete Challenges</h2>${oldCustom.map(customCard).join('')}` : ''}`;
 }
@@ -1198,10 +1225,23 @@ function heatmap() {
   let cells = '';
   for (let i = 0; i < 28; i++) {
     const d = addDays(start, i); const a = me.has(d), b = pa.has(d);
-    cells += `<div class="hm ${a && b ? 'both' : a ? 'me' : b ? 'pa' : ''} ${d > t ? 'future' : ''} ${d === t ? 'today' : ''}" title="${fmtDay(d)}">${parseD(d).getDate()}</div>`;
+    cells += d > t ? `<div class="hm future">${parseD(d).getDate()}</div>`
+      : `<button class="hm ${a && b ? 'both' : a ? 'me' : b ? 'pa' : ''} ${d === t ? 'today' : ''}" data-act="dayDetail" data-d="${d}" aria-label="${fmtDay(d)}">${parseD(d).getDate()}</button>`;
   }
   return `<div class="hm-head">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => `<span>${x}</span>`).join('')}</div><div class="hm-grid">${cells}</div>
-    <div class="legend small"><span class="me">nur du</span><span class="pa">nur ${esc(S.partner?.name || '…')}</span><span class="both">beide</span></div>`;
+    <div class="legend small"><span class="me">nur du</span><span class="pa">nur ${esc(S.partner?.name || '…')}</span><span class="both">beide</span></div>
+    <p class="muted small">Tipp: Tippe auf einen Tag, um zu sehen, wer was gemacht hat.</p>`;
+}
+function openDay(d) {
+  const people = [S.me, S.partner].filter(Boolean);
+  const col = p => {
+    const rows = S.completions.filter(r => r.user_id === p.id && r.date === d).sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const daily = rows.some(r => r.kind === 'daily'), joker = rows.some(r => r.kind === 'joker');
+    return `<div class="dayp ${cls(p.id)}"><div class="dayh"><span>${esc(p.avatar)}</span><b>${esc(p.id === S.user.id ? 'Du' : p.name)}</b>
+      <i>${daily ? '🔥 Tages-Challenge ✓' : joker ? '🃏 Joker' : '– keine Tages-Challenge'}</i></div>
+      ${rows.filter(r => r.kind !== 'joker').length ? `<ul>${rows.filter(r => r.kind !== 'joker').map(r => `<li>${esc(describe(r).replace(/^hat /, ''))}<small>+${r.points || 0}</small></li>`).join('')}</ul>` : '<p class="muted small">Nichts eingetragen.</p>'}</div>`;
+  };
+  openSheet(`<h2>📅 ${fmtDay(d)}</h2>${people.map(col).join('')}`);
 }
 function weightChart(uid, color) {
   const rows = S.weights.filter(w => w.user_id === uid && w.weight).sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
@@ -1257,7 +1297,9 @@ function renderUs(stats) {
     <div class="set"><span>Schwierigkeit</span><div class="seg">${[['leicht', 'Leicht'], ['normal', 'Normal'], ['stark', 'Stark']].map(([k, l]) => `<button class="${(cs().difficulty || 'normal') === k ? 'on' : ''}" data-act="difficulty" data-k="${k}">${l}</button>`).join('')}</div></div>
     <p class="muted small">Gilt für euch beide. Die Challenges werden außerdem alle 2 Wochen automatisch etwas schwerer (aktuell Stufe ${levelAt()} von 8).</p>
     <label class="toggle"><input type="checkbox" data-act="winterToggle" ${(() => { try { return localStorage.getItem('duo-winter') !== 'off'; } catch { return true; } })() ? 'checked' : ''}> ❄️ Winter-Theme mit Schnee im Dezember</label>
-    <div class="set"><span>Push-Nachrichten</span><button class="btn small" data-act="enablePush" id="pushBtn">Aktivieren</button></div>
+    <div class="set"><span>🔔 Benachrichtigungen</span>${S.push?.thisDevice ? '<span class="okpill">aktiv ✓</span>' : '<button class="btn small" data-act="enablePush" id="pushBtn">Aktivieren</button>'}</div>
+    ${api.demo ? '' : `<p class="small pushstat">Dieses Handy: ${S.push?.thisDevice ? '✅' : '❌ aus'} · ${esc(S.partner?.name || 'Partner/in')}: ${S.push?.partner == null ? '–' : S.push.partner > 0 ? '✅' : '❌ noch nicht aktiviert'}</p>
+    <button class="btn small ghost" data-act="testPush">Test-Benachrichtigung an mich</button>`}
     <label class="toggle"><input type="checkbox" data-act="notifyActivity" ${ms.notifyActivity !== false ? 'checked' : ''}> Benachrichtige mich, wenn ${esc(S.partner?.name || 'mein Partner')} etwas schafft</label>
     <div class="set"><span>Paar-Code</span><b class="code small">${esc(S.couple.code)}</b></div>
     ${api.demo ? '' : `<div class="set"><span>🔐 Sicherheit</span><button class="btn small ghost" data-act="openSecurity">Schlüssel & Einladung</button></div>
@@ -1313,11 +1355,18 @@ function openLog(sel) {
     </form>`);
 }
 
+function jokerOptions() {
+  const t = today(), wk = weekStart(t), sd = streakDates(S.user.id);
+  const used = S.completions.find(r => r.user_id === S.user.id && r.kind === 'joker' && r.date >= wk && r.date <= addDays(wk, 6));
+  const days = []; for (let d = wk; d <= t; d = addDays(d, 1)) if (!sd.has(d)) days.push(d);
+  return { used, days, wk };
+}
 function openJoker() {
-  const t = today(), y = addDays(t, -1), mine = activeDates(S.user.id);
-  openSheet(`<h2>🃏 Joker</h2><p>Einmal pro Woche darfst du einen Tag aussetzen, ohne dass deine Serie reißt. Gut bei Krankheit, Stress oder Muskelkater.</p>
-    ${!mine.has(y) ? `<button class="btn block" data-act="useJoker" data-d="${y}">Joker für gestern (${fmtDay(y)})</button>` : ''}
-    ${!mine.has(t) ? `<button class="btn block ghost" data-act="useJoker" data-d="${t}">Heute ist Pausentag</button>` : ''}`);
+  const { used, days } = jokerOptions(), t = today();
+  openSheet(`<h2>🃏 Joker</h2><p>Einmal pro Woche darfst du einen Tag aussetzen, ohne dass eure Serie reißt – auch nachträglich, aber nur für Tage <b>dieser Woche</b>. Gut bei Krankheit, Stress oder Muskelkater.</p>
+    ${used ? `<p class="bad">Diese Woche schon eingesetzt (${fmtDay(used.date)}). Ab Montag gibt's einen neuen.</p>`
+      : days.length ? `<p class="muted small">Für welchen Tag?</p>${days.slice().reverse().map(d => `<button class="btn block ${d === t ? 'ghost' : ''}" data-act="useJoker" data-d="${d}">${d === t ? 'Heute ist Pausentag' : fmtDay(d)}</button>`).join('')}`
+      : '<p class="muted">Diese Woche hast du keinen Tag ohne Tages-Challenge. 💪</p>'}`);
 }
 
 function openNewCustom() {
@@ -1482,7 +1531,7 @@ async function afterLogin(user) {
   await loadAll();
   api.subscribe(S.couple.id, onRemoteChange);
   S.screen = 'main'; render();
-  refreshPushButton();
+  refreshPushState(true);
 }
 
 // ================================================================
@@ -1494,13 +1543,42 @@ function b64ToU8(b64) {
 }
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-async function refreshPushButton() {
-  const btn = $('#pushBtn'); if (!btn) return;
+// ---- Push-Status ----
+async function refreshPushState(resave = false) {
+  if (!api || api.demo) return;
+  let on = false;
   try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    const sub = reg && await reg.pushManager?.getSubscription();
-    if (sub && Notification.permission === 'granted') { btn.textContent = 'Aktiv ✓'; btn.classList.add('ghost'); }
-  } catch {}
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.ready : null;
+    let sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+    const granted = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    if (granted && !sub && reg?.pushManager && S.cfg?.v) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(S.cfg.v) });
+    on = !!(granted && sub);
+    if (on && resave) await api.savePushSubscription(sub, S.user.id);
+  } catch (e) { console.warn('Push-Status', e); }
+  let partner = null; try { partner = S.partner ? await api.partnerPushDevices() : null; } catch {}
+  const changed = !S.push || S.push.thisDevice !== on || S.push.partner !== partner;
+  S.push = { thisDevice: on, partner };
+  if (changed && S.screen === 'main') scheduleRender();
+}
+function pushDiag(res, self) {
+  if (!res) return '⚠️ Unbekannter Fehler';
+  if (res.demo) return 'Im Demo-Modus gibt es keine Push-Nachrichten.';
+  if (res.ok && res.devices === undefined) return '⚠️ Bitte die Funktion „send-push“ in Supabase mit der neuen Version aktualisieren.';
+  if (res.ok && res.sent > 0) return `✅ Benachrichtigung an ${res.sent} ${res.sent > 1 ? 'Geräte' : 'Gerät'} gesendet`;
+  if (res.ok && !res.devices) return self ? '⚠️ Auf diesem Handy sind Benachrichtigungen noch nicht aktiviert.' : `⚠️ ${esc(S.partner?.name || 'Dein Partner')} hat Benachrichtigungen noch nicht aktiviert (Wir → Benachrichtigungen).`;
+  if (res.ok) return `⚠️ Zustellung fehlgeschlagen (Code ${esc((res.failed || []).join(', '))}). Prüfe die VAPID-Secrets in Supabase.`;
+  if (res.status === 404) return '⚠️ Die Push-Funktion „send-push“ ist in Supabase noch nicht eingerichtet.';
+  if (res.status === 401) return '⚠️ Bei der Funktion „send-push“ in Supabase „Verify JWT“ ausschalten.';
+  if (/VAPID/i.test(res.error || '')) return '⚠️ In Supabase fehlen die Secrets VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY.';
+  return '⚠️ Push-Fehler: ' + esc(res.error || res.status);
+}
+function pushCard() {
+  if (api.demo || !S.push || S.push.thisDevice) return '';
+  let x = null; try { x = localStorage.getItem('duo-push-x'); } catch {}
+  if (x === today()) return '';
+  return `<div class="card pushcard"><div class="card-h"><span class="tag">🔔 Benachrichtigungen</span><button class="x" data-act="dismissPush">×</button></div>
+    <p class="small">Schalte sie ein, damit du Anstupser, Reaktionen und „${esc(S.partner?.name || 'Partner')} war aktiv“ sofort aufs Handy bekommst.</p>
+    <button class="btn block" data-act="enablePush">Jetzt einschalten</button></div>`;
 }
 async function enablePush() {
   if (api.demo) return toast('Im Demo-Modus gibt es keine Push-Nachrichten.');
@@ -1515,7 +1593,9 @@ async function enablePush() {
     let sub = await reg.pushManager.getSubscription();
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(S.cfg.v) });
     await api.savePushSubscription(sub, S.user.id);
-    toast('🔔 Push-Nachrichten sind aktiv!'); refreshPushButton();
+    await refreshPushState();
+    const res = await api.sendPush({ title: '🔔 Duo', body: 'Benachrichtigungen sind aktiv! 💪', tag: 'test', to: 'self' });
+    toast(res.ok && res.sent > 0 ? '🔔 Aktiv! Du solltest gleich eine Test-Benachrichtigung sehen.' : pushDiag(res, true), 6000);
   } catch (e) { toast('⚠️ Push ging nicht: ' + (e.message || e)); }
 }
 
@@ -1523,7 +1603,7 @@ async function enablePush() {
 //  Klicks & Formulare
 // ================================================================
 const actions = {
-  tab: d => { S.tab = d.tab; try { localStorage.setItem('duo-tab', d.tab); } catch {} closeSheet(); render(); window.scrollTo(0, 0); refreshPushButton(); },
+  tab: d => { S.tab = d.tab; closeSheet(); render(); window.scrollTo(0, 0); },
   closeSheet,
   authMode: d => { S.authMode = d.m; S.screen = 'auth'; render(); },
   forgot: async () => {
@@ -1595,12 +1675,16 @@ const actions = {
   sportPick: d => { const i = $('[data-form=sport] [name=label]'); i.value = d.v; $('[data-form=sport] [name=amount]').focus(); },
   sportQuick: d => { $('[data-form=sport] [name=amount]').value = d.v; },
   openJoker,
-  useJoker: async d => { closeSheet(); await addCompletion({ kind: 'joker', date: d.d }, false); toast('🃏 Joker eingesetzt – deine Serie bleibt!'); },
+  dayDetail: d => openDay(d.d),
+  testPush: async () => { const res = await api.sendPush({ title: '🔔 Test', body: 'Benachrichtigungen funktionieren! 💪', tag: 'test', to: 'self' }); toast(pushDiag(res, true), 6000); },
+  dismissPush: () => { try { localStorage.setItem('duo-push-x', today()); } catch {} render(); },
+  useJoker: async d => { const jk = jokerOptions(); if (jk.used || d.d < jk.wk || d.d > today()) return toast('Joker geht nur einmal pro Woche und nur für diese Woche.'); closeSheet(); await addCompletion({ kind: 'joker', date: d.d }, false); toast('🃏 Joker eingesetzt – deine Serie bleibt!'); },
   nudge: async () => {
     const msg = D.NUDGES[Math.floor(Math.random() * D.NUDGES.length)];
     await insertRow('nudges', { to_user: S.partner.id, from_user: S.user.id, message: msg });
-    api.sendPush({ title: `👋 ${S.me.name} stupst dich an`, body: msg, tag: 'nudge' });
     toast(`👋 Angestupst: „${esc(msg)}“`);
+    const res = await api.sendPush({ title: `👋 ${S.me.name} stupst dich an`, body: msg, tag: 'nudge' });
+    if (!(res.ok && res.sent > 0) && !res.demo) toast(pushDiag(res, false), 6000);
   },
   workout: d => startWorkout(d.id),
   pauseWorkout: () => {
@@ -1817,7 +1901,7 @@ async function start(cfg) {
   // Beim Zurückkehren in die App frische Daten holen
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && S.screen === 'main') {
-      try { await loadAll(); render(); } catch {}
+      try { await loadAll(); render(); refreshPushState(); } catch {}
     }
   });
   // Tageswechsel um Mitternacht

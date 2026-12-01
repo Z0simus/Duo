@@ -136,13 +136,22 @@ export async function createSupabaseBackend(cfg) {
       const json = sub.toJSON();
       chk(await sb.from('push_subscriptions').upsert({ endpoint: json.endpoint, user_id: userId, subscription: json }));
     },
-    async sendPush({ title, body, tag }) {
+    async sendPush({ title, body, tag, to }) {
       try {
         const c = await encryptJSON(key, { title, body });
-        const { data, error } = await sb.functions.invoke('send-push', { body: { c, tag } });
-        if (error) throw error;
-        return data;
-      } catch (e) { console.warn('Push nicht gesendet:', e.message || e); return null; }
+        const { data, error } = await sb.functions.invoke('send-push', { body: { c, tag, to } });
+        if (error) {
+          let status = error.context?.status, msg = error.message;
+          try { const j = await error.context.json(); msg = j.error || j.message || j.msg || msg; } catch {}
+          console.warn('Push nicht gesendet:', status, msg);
+          return { ok: false, status, error: msg };
+        }
+        return { ok: true, ...(data || {}) };
+      } catch (e) { console.warn('Push nicht gesendet:', e.message || e); return { ok: false, error: e.message || String(e) }; }
+    },
+    async partnerPushDevices() {
+      const { data, error } = await sb.rpc('partner_push_subscriptions');
+      return error ? null : (data || []).length;
     },
   };
 }
@@ -232,7 +241,8 @@ export function createDemoBackend() {
     async remove(t, id) { db[t] = db[t].filter(x => x.id !== id); save(); },
     subscribe(cid, cb) { listener = cb; },
     async savePushSubscription() {},
-    async sendPush() { return { sent: 0 }; },
+    async sendPush() { return { ok: true, sent: 0, devices: 0, demo: true }; },
+    async partnerPushDevices() { return 0; },
   };
 }
 
