@@ -1595,6 +1595,7 @@ function pushDiag(res, self) {
   if (res.ok) return `⚠️ Zustellung fehlgeschlagen (Code ${esc((res.failed || []).join(', '))}). Prüfe die VAPID-Secrets in Supabase.`;
   if (res.status === 404) return '⚠️ Die Push-Funktion „send-push“ ist in Supabase noch nicht eingerichtet.';
   if (res.status === 401) return '⚠️ Bei der Funktion „send-push“ in Supabase „Verify JWT“ ausschalten.';
+  if (/Failed to send a request|Failed to fetch|Load failed/i.test(res.error || '')) return '⚠️ Die App erreicht die Push-Funktion nicht. Meist ist „send-push“ nicht deployt oder „Verify JWT“ ist noch an. Prüfen: Supabase → Edge Functions → send-push → Details bzw. Logs.';
   if (/VAPID/i.test(res.error || '')) return '⚠️ In Supabase fehlen die Secrets VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY.';
   return '⚠️ Push-Fehler: ' + esc(res.error || res.status);
 }
