@@ -462,3 +462,25 @@ button.hm { border: 0; font: inherit; cursor: pointer; padding: 0; }
 .pushcard { border: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .okpill { color: var(--green); font-weight: 700; font-size: 14px; }
 .pushstat { margin: 4px 0 8px; }
+
+/* Feed „Zuletzt“ (kompakt) */
+.feed2 { list-style: none; padding: 0; margin: 0; }
+.fday { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 10px 0 4px; }
+.fday:first-child { padding-top: 2px; }
+.frow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; min-height: 36px; }
+.fday + .frow { border-top: 0; }
+.frow:last-child { border-bottom: 0; }
+.fav2 { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; flex-shrink: 0; }
+.frow.me .fav2 { background: var(--me-soft); box-shadow: 0 0 0 1.5px var(--me); }
+.frow.pa .fav2 { background: var(--pa-soft); box-shadow: 0 0 0 1.5px var(--pa); }
+.ftx { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+.ftx small { color: var(--muted); }
+.ftm { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.reacts2 { display: inline-flex; align-items: center; gap: 1px; flex-shrink: 0; }
+.reacts2 i { font-style: normal; font-size: 14px; }
+.rbtn2 { border: 0; background: none; color: var(--muted); font-size: 16px; padding: 0 4px; cursor: pointer; line-height: 1; }
+.rbtn2:empty { display: none; }
+.rbtn2.on { color: var(--accent); }
+.x.sm { font-size: 18px; padding: 0 2px; }
+.feed2 .rpick { padding: 2px 0 8px 34px; }
+.center-link { display: block; margin: 8px auto 0; }

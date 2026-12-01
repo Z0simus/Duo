@@ -678,15 +678,46 @@ function bar(parts, target) {
 // ================================================================
 //  Tab: Heute
 // ================================================================
+function shortDesc(r) {
+  const n = fmtNum(r.amount);
+  if (r.kind === 'daily') { if (r.key === 'stretch') return '🧘 Dehn-Sonntag'; const ex = D.EXERCISES[r.key]; return `${ex ? ex.emoji : '💪'} Challenge ✓ ${n}${ex && ex.unit === 'sec' ? ' Sek.' : ''} ${ex ? ex.name : ''}`; }
+  if (r.kind === 'habit') { const h = D.HABITS.find(x => x.id === r.key); return h ? `${h.emoji} ${h.title}` : '🌱 Gewohnheit'; }
+  if (r.kind === 'workout') { const w = D.WORKOUTS.find(x => x.id === r.key); return `${w ? w.emoji : '🎲'} ${w ? w.name : 'Zufalls-Workout'} · ${n} Min.`; }
+  if (r.kind === 'sport') return `🏅 ${r.label || 'Sport'} · ${n} Min.`;
+  if (r.kind === 'program') { const P = D.PROGRAMS.find(x => x.id === r.prog); return `🎓 ${P ? P.name : 'Programm'} · Einheit ${r.session}`; }
+  if (r.kind === 'event') { const ev = eventOfKey(r.key); return ev ? `${ev.e.emoji} ${ev.e.door} ${ev.n}` : '🎁 Event'; }
+  if (r.kind === 'log') { const a = D.EXERCISES[r.key] || D.ACTIVITIES[r.key]; if (!a) return `➕ ${n}`;
+    return `${a.emoji} ${n} ${a.unit === 'steps' ? 'Schritte' : a.unit === 'reps' ? a.name : D.UNIT_LABEL[a.unit] + ' ' + a.name}`; }
+  if (r.kind === 'custom') { const c = S.custom_challenges.find(x => x.id === r.key); return `🎯 +${n} ${c ? c.unit + ' · ' + c.title : ''}`; }
+  if (r.kind === 'joker') return '🃏 Joker / Pausentag';
+  return '✓';
+}
+function feedHtml(t) {
+  const all = S.completions.filter(r => !String(r.id).startsWith('tmp')).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  if (!all.length) return '<p class="muted">Noch nichts los – mach den Anfang! 🚀</p>';
+  const list = all.slice(0, S.feedAll ? 30 : 6);
+  const label = d => d === t ? 'Heute' : d === addDays(t, -1) ? 'Gestern' : fmtDay(d);
+  let html = '', lastDay = null;
+  for (const r of list) {
+    const day = ds(new Date(r.created_at));
+    if (day !== lastDay) { html += `<li class="fday">${label(day)}</li>`; lastDay = day; }
+    const tm = new Date(r.created_at); const own = r.user_id === S.user.id;
+    html += `<li class="frow ${cls(r.user_id)}">
+      <span class="fav2" title="${esc(nameOf(r.user_id))}">${esc(avatarOf(r.user_id))}</span>
+      <span class="ftx">${esc(shortDesc(r))}${r.date !== day ? ` <small>(für ${fmtDay(r.date)})</small>` : ''}</span>
+      ${reactionsHtml(r)}
+      <span class="ftm">${pad(tm.getHours())}:${pad(tm.getMinutes())}</span>
+      ${own && r.date === t ? `<button class="x sm" data-act="undo" data-id="${r.id}" aria-label="Löschen">×</button>` : ''}
+    </li>${S.reactOpen === r.id ? `<li class="rpick">${D.REACTIONS.map(e => `<button data-act="react" data-id="${r.id}" data-e="${e}">${e}</button>`).join('')}</li>` : ''}`;
+  }
+  return `<ul class="feed2">${html}</ul>${all.length > 6 ? `<button class="link center-link" data-act="feedAll">${S.feedAll ? 'Weniger anzeigen' : `Mehr anzeigen (${Math.min(all.length, 30) - 6})`}</button>` : ''}`;
+}
 function reactionsHtml(r) {
   const latest = new Map();
   S.nudges.filter(n => n.type === 'reaction' && n.target === r.id).sort((a, b) => a.created_at.localeCompare(b.created_at)).forEach(n => latest.set(n.from_user, n));
   const list = [...latest.values()];
   const canReact = r.user_id !== S.user.id;
-  if (!list.length && !canReact) return '';
-  return `<span class="reacts">${list.map(n => `<i>${esc(n.emoji)}<em>${esc(avatarOf(n.from_user))}</em></i>`).join('')}
-    ${canReact ? `<button class="rbtn" data-act="reactOpen" data-id="${r.id}" aria-label="Reagieren">${S.reactOpen === r.id ? '✕' : '☺︎+'}</button>` : ''}</span>
-    ${S.reactOpen === r.id ? `<span class="rpick">${D.REACTIONS.map(e => `<button data-act="react" data-id="${r.id}" data-e="${e}">${e}</button>`).join('')}</span>` : ''}`;
+  return `<span class="reacts2">${list.map(n => `<i title="${esc(nameOf(n.from_user))}">${esc(n.emoji)}</i>`).join('')}${canReact ? `<button class="rbtn2 ${S.reactOpen === r.id ? 'on' : ''}" data-act="reactOpen" data-id="${r.id}" aria-label="Reagieren">${list.some(n => n.from_user === S.user.id) ? '' : '☺︎'}</button>` : ''}</span>`;
 }
 function renderToday(stats) {
   const t = today(), dc = dailyChallenge(t), hb = dailyHabit(t);
@@ -703,7 +734,6 @@ function renderToday(stats) {
   const daysLeft = daysBetween(t, addDays(wk, 6));
   const greet = new Date().getHours() < 11 ? 'Guten Morgen' : new Date().getHours() < 18 ? 'Hallo' : 'Guten Abend';
   const lastNudge = S.nudges.filter(n => n.to_user === S.user.id && n.type !== 'reaction').sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const feed = S.completions.filter(r => !String(r.id).startsWith('tmp')).slice().sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 8);
   const jk = jokerOptions();
   const jokerUseful = !jk.used && jk.days.length > 0;
   const myTodayPct = ((myD ? 1 : 0) + (myH ? 1 : 0)) / 2;
@@ -785,12 +815,8 @@ function renderToday(stats) {
   </div>
 
   <div class="card">
-    <div class="card-h"><span class="tag gray">Was zuletzt passiert ist</span></div>
-    ${feed.length ? `<ul class="feed">${feed.map(r => `<li class="${cls(r.user_id)}">
-      <span class="fav">${esc(avatarOf(r.user_id))}</span>
-      <span class="ftxt"><b>${esc(nameOf(r.user_id))}</b> ${esc(r.user_id === S.user.id ? describe(r).replace(/^hat /, 'hast ') : describe(r))}<small>${timeAgo(r.created_at)}</small>${reactionsHtml(r)}</span>
-      ${r.user_id === S.user.id && r.date === t ? `<button class="x" data-act="undo" data-id="${r.id}" aria-label="Löschen">×</button>` : ''}
-    </li>`).join('')}</ul>` : '<p class="muted">Noch nichts los – mach den Anfang! 🚀</p>'}
+    <div class="card-h"><span class="tag gray">Zuletzt</span></div>
+    ${feedHtml(t)}
   </div>`;
 }
 
@@ -1676,6 +1702,7 @@ const actions = {
   sportQuick: d => { $('[data-form=sport] [name=amount]').value = d.v; },
   openJoker,
   dayDetail: d => openDay(d.d),
+  feedAll: () => { S.feedAll = !S.feedAll; render(); },
   testPush: async () => { const res = await api.sendPush({ title: '🔔 Test', body: 'Benachrichtigungen funktionieren! 💪', tag: 'test', to: 'self' }); toast(pushDiag(res, true), 6000); },
   dismissPush: () => { try { localStorage.setItem('duo-push-x', today()); } catch {} render(); },
   useJoker: async d => { const jk = jokerOptions(); if (jk.used || d.d < jk.wk || d.d > today()) return toast('Joker geht nur einmal pro Woche und nur für diese Woche.'); closeSheet(); await addCompletion({ kind: 'joker', date: d.d }, false); toast('🃏 Joker eingesetzt – deine Serie bleibt!'); },
